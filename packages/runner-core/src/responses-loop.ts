@@ -674,6 +674,15 @@ async function buildComputerCallOutput(
   };
 }
 
+// Workaround for Bug 1: output item IDs reference server-side state that
+// doesn't exist with store:false. Strip them so the API doesn't try to
+// resolve them, allowing us to reach the computer_call_output 500 (Bug 2).
+function stripItemIds(items: ResponseOutputItem[]): unknown[] {
+  return items.map((item) =>
+    Object.fromEntries(Object.entries(item).filter(([key]) => key !== "id")),
+  );
+}
+
 function ensureResponseSucceeded(response: ResponsesApiResponse) {
   if (response.error?.message) {
     throw new Error(response.error.message);
@@ -745,7 +754,7 @@ export async function runResponsesCodeLoop(
       break;
     }
 
-    conversationHistory.push(...(response.output ?? []));
+    conversationHistory.push(...stripItemIds(response.output ?? []));
 
     const toolOutputs = [];
 
@@ -840,7 +849,7 @@ export async function runResponsesNativeComputerLoop(
       break;
     }
 
-    conversationHistory.push(...(response.output ?? []));
+    conversationHistory.push(...stripItemIds(response.output ?? []));
 
     const toolOutputs = [];
 
