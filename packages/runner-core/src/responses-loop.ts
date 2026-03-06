@@ -717,8 +717,7 @@ export async function runResponsesCodeLoop(
     },
   };
   const vmContext = vm.createContext(sandbox);
-  let previousResponseId: string | undefined;
-  let nextInput: unknown = input.prompt ?? input.context.detail.run.prompt;
+  const conversationHistory: unknown[] = [input.prompt ?? input.context.detail.run.prompt];
   let finalAssistantMessage: string | undefined;
 
   for (let turn = 1; turn <= input.maxResponseTurns; turn += 1) {
@@ -726,11 +725,11 @@ export async function runResponsesCodeLoop(
     const response = await client.create(
       {
         instructions: input.instructions,
-        input: nextInput,
+        input: conversationHistory,
         model: input.context.detail.run.model,
         parallel_tool_calls: false,
-        previous_response_id: previousResponseId,
         reasoning: { effort: "low" },
+        store: false,
         tools: buildCodeToolDefinitions(),
         truncation: "auto",
       },
@@ -739,13 +738,14 @@ export async function runResponsesCodeLoop(
     ensureResponseSucceeded(response);
     await emitModelTurnEvent(input.context, response, turn);
 
-    previousResponseId = response.id;
     const functionCalls = getFunctionCallItems(response);
 
     if (functionCalls.length === 0) {
       finalAssistantMessage = extractAssistantMessageText(response) || undefined;
       break;
     }
+
+    conversationHistory.push(...(response.output ?? []));
 
     const toolOutputs = [];
 
@@ -765,7 +765,7 @@ export async function runResponsesCodeLoop(
       });
     }
 
-    nextInput = toolOutputs;
+    conversationHistory.push(...toolOutputs);
   }
 
   if (!finalAssistantMessage) {
@@ -795,8 +795,7 @@ export async function runResponsesNativeComputerLoop(
   client: ResponsesClient,
 ): Promise<ResponsesLoopResult> {
   const operatorPrompt = input.prompt ?? input.context.detail.run.prompt;
-  let previousResponseId: string | undefined;
-  let nextInput: unknown = [
+  const conversationHistory: unknown[] = [
     {
       content: [
         {
@@ -819,11 +818,11 @@ export async function runResponsesNativeComputerLoop(
     const response = await client.create(
       {
         instructions: input.instructions,
-        input: nextInput,
+        input: conversationHistory,
         model: input.context.detail.run.model,
         parallel_tool_calls: false,
-        previous_response_id: previousResponseId,
         reasoning: { effort: "low" },
+        store: false,
         tools: buildComputerToolDefinitions(),
         truncation: "auto",
       },
@@ -832,7 +831,6 @@ export async function runResponsesNativeComputerLoop(
     ensureResponseSucceeded(response);
     await emitModelTurnEvent(input.context, response, turn);
 
-    previousResponseId = response.id;
     const hasToolCalls = (response.output ?? []).some(
       (item) => item.type === "computer_call" || item.type === "function_call",
     );
@@ -841,6 +839,8 @@ export async function runResponsesNativeComputerLoop(
       finalAssistantMessage = extractAssistantMessageText(response) || undefined;
       break;
     }
+
+    conversationHistory.push(...(response.output ?? []));
 
     const toolOutputs = [];
 
@@ -891,7 +891,7 @@ export async function runResponsesNativeComputerLoop(
       );
     }
 
-    nextInput = toolOutputs;
+    conversationHistory.push(...toolOutputs);
   }
 
   if (!finalAssistantMessage) {
